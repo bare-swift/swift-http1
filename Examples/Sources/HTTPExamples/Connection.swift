@@ -31,16 +31,6 @@ struct Connection: ~Copyable {
         return true
     }
 
-    /// Like ``fill()``, but throws `NetError.timedOut` after `timeout` with nothing read.
-    mutating func fill(timeout: Duration?) async throws(NetError) -> Bool {
-        guard let timeout else { return try await fill() }
-        let stream = self.stream
-        let bytes = try await withTimeout(timeout) { () throws(NetError) in try await stream.read() }
-        guard !bytes.isEmpty else { return false }
-        pending.append(contentsOf: bytes.array)
-        return true
-    }
-
     /// Drops the first `count` pending bytes.
     mutating func consume(_ count: Int) {
         if count == pending.count {

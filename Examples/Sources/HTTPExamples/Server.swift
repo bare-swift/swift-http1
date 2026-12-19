@@ -35,14 +35,31 @@ public enum Server {
         options: Options = Options(),
         handler: @escaping Handler = Routes.handle
     ) async {
-        options.shutdown?.watch(listener)
+        // Every connection registers with a tracker while it waits for its next request.
+        // One sweeper closes those idle too long, so the per-request cost is two lock
+        // operations rather than a timer per read.
+        var options = options
+        let tracker = options.shutdown ?? Shutdown()
+        options.shutdown = tracker
+        tracker.watch(listener)
+        let sweeper: Task<Void, Never>? = options.idleTimeout.map { timeout in
+            let interval = min(timeout / 4, .seconds(1))
+            return Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: interval)
+                    tracker.closeIdle(olderThan: timeout)
+                }
+            }
+        }
+        defer { sweeper?.cancel() }
+        let connectionOptions = options
         await withDiscardingTaskGroup { group in
             while true {
                 guard let (stream, _) = try? await listener.accept() else { return }
                 group.addTask {
-                    var connection = Connection(stream, id: options.shutdown?.connectionID() ?? 0)
-                    try? await handle(&connection, config: config, options: options, handler: handler)
-                    options.shutdown?.markBusy(connection.id)
+                    var connection = Connection(stream, id: tracker.connectionID())
+                    try? await handle(&connection, config: config, options: connectionOptions, handler: handler)
+                    tracker.markBusy(connection.id)
                     stream.close()
                 }
             }
@@ -61,18 +78,16 @@ public enum Server {
 
     /// Waits for the first bytes of the next request on an idle connection. Returns
     /// false if the connection should close: the peer closed it, it stayed idle too
-    /// long, or shutdown began.
+    /// long, or shutdown began. While it waits, the connection is registered as idle.
     static func awaitNextRequest(_ connection: inout Connection, options: Options) async throws(NetError) -> Bool {
         if let shutdown = options.shutdown {
             guard shutdown.markIdle(connection.id, connection.stream) else { return false }
         }
         defer { options.shutdown?.markBusy(connection.id) }
         do {
-            return try await connection.fill(timeout: options.idleTimeout)
-        } catch .timedOut {
-            return false
+            return try await connection.fill()
         } catch .closed {
-            return false  // closed by shutdown
+            return false  // closed by shutdown or by the idle timeout
         }
     }
 
