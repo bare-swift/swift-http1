@@ -30,3 +30,16 @@ jobs:
         run: swift test -Xswiftc -strict-concurrency=complete
       - name: Load test
         run: swift run -c release ServeLoad 64 500
+      - name: Graceful shutdown on SIGTERM
+        run: |
+          swift build --product Serve
+          .build/debug/Serve 18080 > serve.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 50); do curl -sf http://127.0.0.1:18080/ > /dev/null && break; sleep 0.2; done
+          curl -sf http://127.0.0.1:18080/ | grep -q "Hello, world!"
+          kill -TERM "$pid"
+          for i in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
+          cat serve.log
+          if kill -0 "$pid" 2>/dev/null; then echo "Serve did not exit"; kill -9 "$pid"; exit 1; fi
+          grep -q "received SIGTERM, draining" serve.log
+          grep -q "stopped" serve.log

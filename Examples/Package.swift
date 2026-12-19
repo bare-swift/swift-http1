@@ -14,9 +14,10 @@ let package = Package(
     dependencies: [
         .package(path: ".."),
         .package(url: "https://github.com/bare-swift/swift-http.git", from: "0.1.0"),
-        .package(url: "https://github.com/bare-swift/swift-net.git", from: "0.1.0"),
+        .package(url: "https://github.com/bare-swift/swift-net.git", from: "0.3.0"),
         .package(url: "https://github.com/bare-swift/swift-bytes.git", from: "1.0.0"),
-        .package(url: "https://github.com/bare-swift/swift-httpdate.git", from: "0.1.0")
+        .package(url: "https://github.com/bare-swift/swift-httpdate.git", from: "0.1.0"),
+        .package(url: "https://github.com/bare-swift/swift-signal.git", from: "0.1.0")
     ],
     targets: [
         .target(
@@ -29,7 +30,14 @@ let package = Package(
                 .product(name: "HTTPDate", package: "swift-httpdate")
             ]
         ),
-        .executableTarget(name: "Serve", dependencies: ["HTTPExamples", .product(name: "Net", package: "swift-net")]),
+        .executableTarget(
+            name: "Serve",
+            dependencies: [
+                "HTTPExamples",
+                .product(name: "Net", package: "swift-net"),
+                .product(name: "AsyncSignal", package: "swift-signal")
+            ]
+        ),
         .executableTarget(name: "Fetch", dependencies: ["HTTPExamples"]),
         .executableTarget(
             name: "ServeLoad",

@@ -13,18 +13,36 @@ public enum Server {
     /// Answers one request. The body is already fully read.
     public typealias Handler = @Sendable (RequestHead, [UInt8]) async -> (ResponseHead, [UInt8])
 
-    /// Accepts connections until the listener is closed.
+    /// How a connection is served, besides the protocol limits in `ServerConfig`.
+    public struct Options: Sendable {
+        /// How long a keep-alive connection may wait for its next request before it is
+        /// closed. `nil` waits forever.
+        public var idleTimeout: Duration?
+        /// Graceful shutdown, if any. See ``Shutdown``.
+        public var shutdown: Shutdown?
+
+        public init(idleTimeout: Duration? = .seconds(30), shutdown: Shutdown? = nil) {
+            self.idleTimeout = idleTimeout
+            self.shutdown = shutdown
+        }
+    }
+
+    /// Accepts connections until the listener is closed (or `options.shutdown` begins),
+    /// then returns once every connection has finished.
     public static func serve(
         _ listener: TCPListener,
         config: ServerConfig = ServerConfig(),
+        options: Options = Options(),
         handler: @escaping Handler = Routes.handle
     ) async {
+        options.shutdown?.watch(listener)
         await withDiscardingTaskGroup { group in
             while true {
                 guard let (stream, _) = try? await listener.accept() else { return }
                 group.addTask {
-                    var connection = Connection(stream)
-                    try? await handle(&connection, config: config, handler: handler)
+                    var connection = Connection(stream, id: options.shutdown?.connectionID() ?? 0)
+                    try? await handle(&connection, config: config, options: options, handler: handler)
+                    options.shutdown?.markBusy(connection.id)
                     stream.close()
                 }
             }
@@ -32,16 +50,42 @@ public enum Server {
     }
 
     /// Serves requests on one connection until it must close.
-    static func handle(_ connection: inout Connection, config: ServerConfig, handler: Handler) async throws(NetError) {
+    static func handle(
+        _ connection: inout Connection, config: ServerConfig, options: Options, handler: Handler
+    ) async throws(NetError) {
         try connection.stream.setNoDelay(true)
         while true {
-            guard try await serveOne(&connection, config: config, handler: handler) else { return }
+            guard try await serveOne(&connection, config: config, options: options, handler: handler) else { return }
+        }
+    }
+
+    /// Waits for the first bytes of the next request on an idle connection. Returns
+    /// false if the connection should close: the peer closed it, it stayed idle too
+    /// long, or shutdown began.
+    static func awaitNextRequest(_ connection: inout Connection, options: Options) async throws(NetError) -> Bool {
+        if let shutdown = options.shutdown {
+            guard shutdown.markIdle(connection.id, connection.stream) else { return false }
+        }
+        defer { options.shutdown?.markBusy(connection.id) }
+        do {
+            return try await connection.fill(timeout: options.idleTimeout)
+        } catch .timedOut {
+            return false
+        } catch .closed {
+            return false  // closed by shutdown
         }
     }
 
     /// Serves one request. Returns whether the connection can be reused.
-    static func serveOne(_ connection: inout Connection, config: ServerConfig, handler: Handler) async throws(NetError) -> Bool {
+    static func serveOne(
+        _ connection: inout Connection, config: ServerConfig, options: Options = Options(), handler: Handler
+    ) async throws(NetError) -> Bool {
         var output: [UInt8] = []
+
+        // 0. Between requests, the connection is idle.
+        if connection.pending.isEmpty {
+            guard try await awaitNextRequest(&connection, options: options) else { return false }
+        }
 
         // 1. The request head.
         var reply = Reply(config: config)
@@ -90,6 +134,11 @@ public enum Server {
         if response.headers[.date] == nil {
             response.headers.insert(connection.dateHeader(), for: .date)
         }
+        // While draining, tell the client this connection ends after this response.
+        let draining = options.shutdown?.isDraining == true
+        if draining {
+            response.headers.insert(try! HeaderValue("close"), for: .connection)
+        }
         do {
             var send = try provide.provide(response)
             while !send.isFinished { _ = try send.write(into: &output) }
@@ -107,7 +156,7 @@ public enum Server {
                 cleanup = c
             }
             try await connection.write(output)
-            return !cleanup.mustCloseConnection
+            return !cleanup.mustCloseConnection && !draining
         } catch {
             try await connection.write(errorResponse(500))
             return false

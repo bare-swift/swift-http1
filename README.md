@@ -53,7 +53,7 @@ let cleanup = sendBody.proceed()
 
 A client runs the same way with `Call`: `Prepare` → `SendRequest` → `SendBody` or `Await100` → `RecvResponse` → `RecvBody` → `Redirect` or `Cleanup`.
 
-[Examples/](Examples) has a working server and client on [swift-net](https://github.com/bare-swift/swift-net): `swift run Serve`, then `swift run Fetch`.
+[Examples/](Examples) has a working server and client on [swift-net](https://github.com/bare-swift/swift-net): `swift run Serve`, then `swift run Fetch`. `Serve` shuts down gracefully on SIGTERM or Control-C, using [swift-signal](https://github.com/bare-swift/swift-signal).
 
 ## Limits
 
