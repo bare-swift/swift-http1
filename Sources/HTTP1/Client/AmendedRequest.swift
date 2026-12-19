@@ -9,7 +9,7 @@ import HTTP
 /// that compare header names case-sensitively. The crate keeps the casing in
 /// the request's `Extensions`; `swift-http` has no extensions, so the casing
 /// travels next to the request head instead. Build both with
-/// ``RequestHead/appendRaw(_:_:casing:)`` and pass them to
+/// `RequestHead.appendRaw(_:_:casing:)` and pass them to
 /// ``Call/init(request:headerCasing:config:)``.
 ///
 /// Casing belongs to a value's position among the values with the same

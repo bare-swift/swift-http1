@@ -212,7 +212,7 @@ extension Call where State == CallState.Prepare {
 
 extension Call where State == CallState.SendRequest {
     /// Writes as much of the request head as fits in `maxBytes`. Call until
-    /// ``canProceed``. Returns the bytes written.
+    /// `canProceed`. Returns the bytes written.
     public mutating func write(into output: inout [UInt8], maxBytes: Int = .max) throws(HTTP1Error) -> Int {
         try maybeAnalyzeRequest()
         let request = inner.request
@@ -244,7 +244,7 @@ extension Call where State == CallState.SendRequest {
     public var canProceed: Bool { !inner.state.phase.isPrelude }
 
     /// Moves on once the request head is written. Returns `nil` (and ends
-    /// the exchange) if ``canProceed`` is false.
+    /// the exchange) if `canProceed` is false.
     public consuming func proceed() throws(HTTP1Error) -> SendRequestResult? {
         if !canProceed { return nil }
         if inner.state.writer.hasBody {
@@ -356,7 +356,7 @@ let maxAwait100ResponseHeaders = 32
 extension Call where State == CallState.Await100 {
     /// Looks for the server's answer to `Expect: 100-continue`.
     ///
-    /// Returns 0 while there is not enough input (call ``proceed()`` if you
+    /// Returns 0 while there is not enough input (call `proceed()` if you
     /// waited long enough), or the bytes of a `100 Continue` it consumed. A
     /// final response is left in the input for ``CallState/RecvResponse``.
     public mutating func tryRead100(_ input: ArraySlice<UInt8>) throws(HTTP1Error) -> Int {
@@ -543,7 +543,7 @@ extension Call where State == CallState.RecvResponse {
     public var canProceed: Bool { inner.state.reader != nil }
 
     /// Moves on once a response head is read. Returns `nil` (and ends the
-    /// exchange) if ``canProceed`` is false.
+    /// exchange) if `canProceed` is false.
     public consuming func proceed() -> RecvResponseResult? {
         guard let reader = inner.state.reader else { return nil }
         if inner.state.needResponseBody {
@@ -602,7 +602,7 @@ extension Call where State == CallState.RecvBody {
     /// Whether a chunked body has reached its last chunk.
     public var isEndedChunked: Bool { inner.state.reader?.isEndedChunked ?? false }
 
-    /// Moves on. Returns `nil` (and ends the exchange) if ``canProceed`` is false.
+    /// Moves on. Returns `nil` (and ends the exchange) if `canProceed` is false.
     public consuming func proceed() -> RecvBodyResult? {
         if !canProceed { return nil }
         if inner.isRedirect {

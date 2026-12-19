@@ -1,0 +1,13 @@
+swift-http1
+Copyright (c) 2026 The bare-swift Project Authors.
+
+This product is licensed under the Apache License, Version 2.0, with LLVM
+exceptions. See LICENSE for details.
+
+This product includes software derived from the following Rust source:
+
+  ureq-proto — https://crates.io/crates/ureq-proto  (MIT OR Apache-2.0)
+
+See that project for the original source and license. The Swift translation
+is independent; no Rust source is included. The test suite ports the tests
+in ureq-proto 0.7.2 (src/ unit tests and the client and server scenario tests).

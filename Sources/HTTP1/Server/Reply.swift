@@ -383,7 +383,7 @@ private func appendRequest(_ inner: ReplyInner, _ response: ResponseHead) -> Rep
 
 extension Reply where State == ReplyState.SendResponse {
     /// Writes as much of the response head as fits in `maxBytes`. Call until
-    /// ``isFinished``. Returns the bytes written.
+    /// `isFinished`. Returns the bytes written.
     public mutating func write(into output: inout [UInt8], maxBytes: Int = .max) throws(HTTP1Error) -> Int {
         let response = inner.response!
         var phase = inner.phase
