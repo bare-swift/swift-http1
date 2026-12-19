@@ -125,7 +125,7 @@ public enum HTTP1Parser {
         return map
     }
 
-    private static func map(_ error: HTTPParseError) -> HTTP1Error {
+    static func map(_ error: HTTPParseError) -> HTTP1Error {
         error == .tooManyHeaders ? .tooManyHeaders : .httpParseFail(error.description)
     }
 }
