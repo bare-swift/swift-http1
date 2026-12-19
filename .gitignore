@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+.swiftpm/
+.vscode/
+.idea/
+DerivedData/
+Package.resolved
+/Examples/.build/

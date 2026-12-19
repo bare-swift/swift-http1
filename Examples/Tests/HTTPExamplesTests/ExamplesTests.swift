@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Copyright (c) 2026 The bare-swift Project Authors.
+
+import Bytes
+import HTTP
+import Net
+import Testing
+
+@testable import HTTPExamples
+
+/// Starts `Server` on a free port, runs `body` against it, then stops it.
+private func withServer<R>(_ body: (SocketAddress) async throws -> R) async throws -> R {
+    let listener = try TCPListener.bind(.v4(.loopback, port: 0))
+    let server = Task { await Server.serve(listener) }
+    let address = try listener.localAddress
+    do {
+        let result = try await body(address)
+        listener.close()
+        _ = await server.value
+        return result
+    } catch {
+        listener.close()
+        _ = await server.value
+        throw error
+    }
+}
+
+/// Sends raw bytes, half-closes, and returns everything the server wrote.
+private func exchange(_ request: String) async throws -> String {
+    try await withServer { address in
+        let stream = try await TCPStream.connect(to: address)
+        defer { stream.close() }
+        try await stream.write(Array(request.utf8))
+        try stream.shutdown(.write)
+        let reply = try await stream.readToEnd()
+        return String(decoding: reply.array, as: UTF8.self)
+    }
+}
+
+/// U3: HTTPHello's routes, served through swift-http1.
+@Suite struct ServeTests {
+    @Test func getRoot() async throws {
+        let reply = try await exchange("GET / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n")
+        #expect(reply.hasPrefix("HTTP/1.1 200 OK\r\n"))
+        #expect(reply.hasSuffix("\r\n\r\nHello, world!\n"))
+    }
+
+    @Test func keepAliveThenClose() async throws {
+        let reply = try await exchange(
+            "GET / HTTP/1.1\r\nhost: x\r\n\r\nGET /missing HTTP/1.1\r\nhost: x\r\n\r\nGET / HTTP/1.0\r\n\r\n")
+        #expect(reply.hasPrefix("HTTP/1.1 200 OK\r\n"))
+        #expect(reply.contains("HTTP/1.1 404 Not Found"))
+        // An HTTP/1.0 request is answered as HTTP/1.0, and the connection closes after it.
+        #expect(reply.contains("HTTP/1.0 200 OK"))
+    }
+
+    @Test func badRequest() async throws {
+        let reply = try await exchange("GET / HTTP/9.9\r\n\r\n")
+        #expect(reply.hasPrefix("HTTP/1.1 400 Bad Request"))
+    }
+
+    @Test func headIsAnsweredWithoutBody() async throws {
+        let reply = try await exchange("HEAD / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n")
+        #expect(reply.hasPrefix("HTTP/1.1 200 OK\r\n"))
+        #expect(reply.contains("content-length: 14\r\n"))
+        #expect(reply.hasSuffix("\r\n\r\n"))
+    }
+
+    @Test func chunkedRequestBodyThenNextRequest() async throws {
+        // The case HTTPHello got wrong: the chunked body must not be read as a request.
+        let reply = try await exchange(
+            "POST /echo HTTP/1.1\r\nhost: x\r\ntransfer-encoding: chunked\r\n\r\n"
+                + "7\r\nGET /x \r\n6\r\nHTTP/1\r\n0\r\n\r\n"
+                + "GET / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n")
+        #expect(reply.hasPrefix("HTTP/1.1 200 OK\r\n"))
+        #expect(reply.contains("content-length: 13\r\n\r\nGET /x HTTP/1"))
+        #expect(reply.ranges(of: "HTTP/1.1 200 OK").count == 2)
+        #expect(!reply.contains("404"))
+    }
+
+    @Test func expect100Continue() async throws {
+        let reply = try await exchange(
+            "POST /echo HTTP/1.1\r\nhost: x\r\nexpect: 100-continue\r\ncontent-length: 2\r\nconnection: close\r\n\r\nhi")
+        #expect(reply.hasPrefix("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n"))
+        #expect(reply.hasSuffix("\r\n\r\nhi"))
+    }
+
+    @Test func smugglingShapeIsRejected() async throws {
+        let reply = try await exchange(
+            "POST /echo HTTP/1.1\r\nhost: x\r\ncontent-length: 3\r\ntransfer-encoding: chunked\r\n\r\n0\r\n\r\n")
+        #expect(reply.hasPrefix("HTTP/1.1 400 Bad Request"))
+        #expect(reply.ranges(of: "HTTP/1.1").count == 1)
+    }
+
+    @Test func headTooLargeIs431() async throws {
+        let reply = try await exchange("GET / HTTP/1.1\r\nhost: x\r\nx-big: \(String(repeating: "a", count: 70_000))\r\n\r\n")
+        #expect(reply.hasPrefix("HTTP/1.1 431 Request Header Fields Too Large"))
+    }
+}
+
+/// U4: a client GET through swift-http1 against Serve, in the same test run.
+@Suite struct FetchTests {
+    @Test func fetchRoot() async throws {
+        let (head, body) = try await withServer { address in
+            try await Client.fetch(RequestHead(method: .get, uri: try URI("http://\(address)/")))
+        }
+        #expect(head.status == .ok)
+        #expect(head.headers[.contentType] == "text/plain")
+        #expect(body == Routes.hello)
+    }
+
+    @Test func fetchMissing() async throws {
+        let (head, body) = try await withServer { address in
+            try await Client.fetch(RequestHead(method: .get, uri: try URI("http://\(address)/missing")))
+        }
+        #expect(head.status == .notFound)
+        #expect(body.isEmpty)
+    }
+
+    @Test func postEcho() async throws {
+        let payload = Array(repeating: UInt8(ascii: "z"), count: 100_000)
+        let (head, body) = try await withServer { address in
+            var request = RequestHead(method: .post, uri: try URI("http://\(address)/echo"))
+            request.headers.insert(HeaderValue(payload.count), for: .contentLength)
+            return try await Client.fetch(request, body: payload)
+        }
+        #expect(head.status == .ok)
+        #expect(body == payload)
+    }
+
+    @Test func postChunkedEcho() async throws {
+        let payload = Array("chunked upload".utf8)
+        let (head, body) = try await withServer { address in
+            var request = RequestHead(method: .post, uri: try URI("http://\(address)/echo"))
+            request.headers.insert(HeaderValue(static: "chunked"), for: .transferEncoding)
+            return try await Client.fetch(request, body: payload)
+        }
+        #expect(head.status == .ok)
+        #expect(body == payload)
+    }
+}
