@@ -4,6 +4,10 @@ All notable changes to this package are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- `Examples/Serve` sends a `Date` header, using swift-httpdate.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added
