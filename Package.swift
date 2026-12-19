@@ -11,7 +11,7 @@ let package = Package(
         .library(name: "HTTP1", targets: ["HTTP1"])
     ],
     dependencies: [
-        .package(path: "/home/claude/swift-http"),
+        .package(url: "https://github.com/bare-swift/swift-http.git", from: "0.1.0"),
         .package(url: "https://github.com/bare-swift/swift-httparse.git", from: "0.1.0"),
         .package(url: "https://github.com/bare-swift/swift-base64.git", from: "1.0.0"),
         .package(url: "https://github.com/swiftlang/swift-docc-plugin.git", from: "1.4.0")
