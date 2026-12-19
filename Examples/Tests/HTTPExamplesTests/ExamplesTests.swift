@@ -151,3 +151,75 @@ private func exchange(_ request: String) async throws -> String {
         #expect(body == payload)
     }
 }
+
+/// Graceful shutdown and the idle timeout (gate 48–49, Phase 51).
+@Suite struct ShutdownTests {
+    @Test func idleConnectionIsClosedAfterTimeout() async throws {
+        let listener = try TCPListener.bind(.v4(.loopback, port: 0))
+        let server = Task { await Server.serve(listener, options: .init(idleTimeout: .milliseconds(100))) }
+        let stream = try await TCPStream.connect(to: try listener.localAddress)
+        defer { stream.close() }
+        let clock = ContinuousClock()
+        let start = clock.now
+        // Nothing is sent; the server closes the connection, so the read sees end of stream.
+        #expect(try await stream.read().isEmpty)
+        #expect(clock.now - start < .seconds(5))
+        listener.close()
+        await server.value
+    }
+
+    @Test func shutdownClosesIdleConnectionsAndReturns() async throws {
+        let shutdown = Shutdown()
+        let listener = try TCPListener.bind(.v4(.loopback, port: 0))
+        let address = try listener.localAddress
+        let server = Task { await Server.serve(listener, options: .init(idleTimeout: nil, shutdown: shutdown)) }
+
+        // A keep-alive connection that has finished one request and is now idle.
+        let stream = try await TCPStream.connect(to: address)
+        defer { stream.close() }
+        try await stream.write(Array("GET / HTTP/1.1\r\nhost: x\r\n\r\n".utf8))
+        var reply: [UInt8] = []
+        while !String(decoding: reply, as: UTF8.self).hasSuffix("Hello, world!\n") {
+            reply += try await stream.read().array
+        }
+
+        shutdown.begin()
+        await server.value  // returns: the listener and the idle connection were closed
+        #expect(try await stream.read().isEmpty)
+        await #expect(throws: NetError.self) { _ = try await TCPStream.connect(to: address) }
+    }
+
+    @Test func requestInFlightFinishesWithConnectionClose() async throws {
+        let shutdown = Shutdown()
+        let started = AsyncStream<Void>.makeStream()
+        let listener = try TCPListener.bind(.v4(.loopback, port: 0))
+        let address = try listener.localAddress
+        let server = Task {
+            await Server.serve(listener, options: .init(idleTimeout: nil, shutdown: shutdown)) { head, body in
+                started.continuation.yield()
+                try? await Task.sleep(for: .milliseconds(200))
+                return await Routes.handle(head, body)
+            }
+        }
+        let stream = try await TCPStream.connect(to: address)
+        defer { stream.close() }
+        try await stream.write(Array("GET / HTTP/1.1\r\nhost: x\r\n\r\n".utf8))
+        var iterator = started.stream.makeAsyncIterator()
+        _ = await iterator.next()
+
+        shutdown.begin()  // while the handler is still running
+        let reply = String(decoding: try await stream.readToEnd().array, as: UTF8.self)
+        #expect(reply.hasPrefix("HTTP/1.1 200 OK\r\n"))
+        #expect(reply.lowercased().contains("connection: close\r\n"))
+        #expect(reply.hasSuffix("Hello, world!\n"))
+        await server.value
+    }
+
+    @Test func shutdownBeforeServeClosesTheListener() async throws {
+        let shutdown = Shutdown()
+        shutdown.begin()
+        let listener = try TCPListener.bind(.v4(.loopback, port: 0))
+        await Server.serve(listener, options: .init(shutdown: shutdown))
+        #expect(shutdown.isDraining)
+    }
+}

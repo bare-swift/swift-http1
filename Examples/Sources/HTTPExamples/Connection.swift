@@ -13,17 +13,31 @@ import Net
 /// request) stays here for the next step.
 struct Connection: ~Copyable {
     let stream: TCPStream
+    let id: Int
     var pending: [UInt8] = []
     private var incoming = Bytes()
     private var date: (seconds: UInt64, value: HeaderValue)?
 
-    init(_ stream: TCPStream) { self.stream = stream }
+    init(_ stream: TCPStream, id: Int = 0) {
+        self.stream = stream
+        self.id = id
+    }
 
     /// Reads more bytes into `pending`. Returns false at end of stream.
     mutating func fill() async throws(NetError) -> Bool {
         incoming.removeAll(keepingCapacity: true)
         guard try await stream.read(into: &incoming) > 0 else { return false }
         pending.append(contentsOf: incoming)
+        return true
+    }
+
+    /// Like ``fill()``, but throws `NetError.timedOut` after `timeout` with nothing read.
+    mutating func fill(timeout: Duration?) async throws(NetError) -> Bool {
+        guard let timeout else { return try await fill() }
+        let stream = self.stream
+        let bytes = try await withTimeout(timeout) { () throws(NetError) in try await stream.read() }
+        guard !bytes.isEmpty else { return false }
+        pending.append(contentsOf: bytes.array)
         return true
     }
 

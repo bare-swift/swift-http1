@@ -7,6 +7,7 @@ All notable changes to this package are documented here. The format follows [Kee
 ### Changed
 
 - `Examples/Serve` sends a `Date` header, using swift-httpdate.
+- `Examples/Serve` shuts down gracefully on SIGTERM or Control-C (swift-signal): it stops accepting, closes idle connections, and lets requests in flight finish with `connection: close`. Keep-alive connections idle for 30 seconds are closed (`Server.Options.idleTimeout`).
 
 ## [0.1.0] - 2026-12-19
 
