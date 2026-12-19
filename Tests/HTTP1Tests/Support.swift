@@ -208,3 +208,24 @@ func isNil<T: ~Copyable>(_ x: consuming T?) -> Bool {
     case .some: false
     }
 }
+
+/// Builds a request head the way the crate's tests use `Request::builder()`.
+func request(
+    _ method: String,
+    _ uri: String,
+    version: Version = .http11,
+    _ headers: [(String, String)] = []
+) -> RequestHead {
+    var map = HeaderMap<HeaderValue>()
+    for (k, v) in headers {
+        _ = map.append(try! HeaderValue(v), for: try! HeaderName(k))
+    }
+    return RequestHead(method: try! Method(method), uri: try! URI(uri), version: version, headers: map)
+}
+
+/// Writes the whole request head of a fresh call and returns it as text.
+func writeHead(_ call: inout Call<CallState.SendRequest>, maxBytes: Int = 1024) throws(HTTP1Error) -> String {
+    var out: [UInt8] = []
+    _ = try call.write(into: &out, maxBytes: maxBytes)
+    return str(out)
+}
