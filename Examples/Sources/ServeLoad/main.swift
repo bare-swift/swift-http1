@@ -20,8 +20,10 @@ let address = try listener.localAddress
 let server = Task { await Server.serve(listener) }
 
 let request = Array("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n".utf8)
-let expected = Array("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: \(Routes.hello.count)\r\n\r\n".utf8)
-    + Routes.hello
+// Every byte is checked except the 29 of the Date value, which changes each second.
+let expectedHead = Array("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: \(Routes.hello.count)\r\ndate: ".utf8)
+let expectedTail = Array(" GMT\r\n\r\n".utf8) + Routes.hello
+let expectedCount = expectedHead.count + 25 + expectedTail.count
 
 let clock = ContinuousClock()
 let start = clock.now
@@ -38,10 +40,13 @@ let latencies = try await withThrowingTaskGroup(of: [Duration].self) { group in
                 let sent = clock.now
                 try await stream.write(request)
                 buffer.removeAll(keepingCapacity: true)
-                while buffer.count < expected.count {
+                while buffer.count < expectedCount {
                     guard try await stream.read(into: &buffer) > 0 else { throw NetError.closed }
                 }
-                guard buffer.array == expected else { fatalError("unexpected response: \(buffer.array)") }
+                let reply = buffer.array
+                guard reply.count == expectedCount, reply.starts(with: expectedHead),
+                    reply.suffix(expectedTail.count).elementsEqual(expectedTail)
+                else { fatalError("unexpected response: \(buffer.array)") }
                 samples.append(clock.now - sent)
             }
             return samples

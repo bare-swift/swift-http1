@@ -3,6 +3,7 @@
 
 import Bytes
 import HTTP
+import HTTPDate
 import Net
 import Testing
 
@@ -59,6 +60,16 @@ private func exchange(_ request: String) async throws -> String {
         #expect(reply.hasPrefix("HTTP/1.1 400 Bad Request"))
     }
 
+    @Test func responsesCarryDate() async throws {
+        let (head, _) = try await withServer { address in
+            try await Client.fetch(RequestHead(method: .get, uri: try URI("http://\(address)/")))
+        }
+        let value = try #require(head.headers[.date])
+        let date = try HTTPDate(bytes: value.bytes)
+        let now = HTTPDate.now().secondsSinceEpoch
+        #expect(date.secondsSinceEpoch <= now && now - date.secondsSinceEpoch < 60)
+    }
+
     @Test func headIsAnsweredWithoutBody() async throws {
         let reply = try await exchange("HEAD / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n")
         #expect(reply.hasPrefix("HTTP/1.1 200 OK\r\n"))
@@ -73,7 +84,8 @@ private func exchange(_ request: String) async throws -> String {
                 + "7\r\nGET /x \r\n6\r\nHTTP/1\r\n0\r\n\r\n"
                 + "GET / HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n")
         #expect(reply.hasPrefix("HTTP/1.1 200 OK\r\n"))
-        #expect(reply.contains("content-length: 13\r\n\r\nGET /x HTTP/1"))
+        #expect(reply.contains("content-length: 13\r\n"))
+        #expect(reply.contains(" GMT\r\n\r\nGET /x HTTP/1"))
         #expect(reply.ranges(of: "HTTP/1.1 200 OK").count == 2)
         #expect(!reply.contains("404"))
     }
