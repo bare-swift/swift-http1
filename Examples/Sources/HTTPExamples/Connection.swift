@@ -2,6 +2,8 @@
 // Copyright (c) 2026 The bare-swift Project Authors.
 
 import Bytes
+import HTTP
+import HTTPDate
 import Net
 
 /// A stream plus the bytes read from it that the state machine has not consumed yet.
@@ -13,6 +15,7 @@ struct Connection: ~Copyable {
     let stream: TCPStream
     var pending: [UInt8] = []
     private var incoming = Bytes()
+    private var date: (seconds: UInt64, value: HeaderValue)?
 
     init(_ stream: TCPStream) { self.stream = stream }
 
@@ -31,6 +34,15 @@ struct Connection: ~Copyable {
         } else if count > 0 {
             pending.removeFirst(count)
         }
+    }
+
+    /// The current time as a `Date` header value, formatted at most once a second.
+    mutating func dateHeader() -> HeaderValue {
+        let now = HTTPDate.now()
+        if let date, date.seconds == now.secondsSinceEpoch { return date.value }
+        let value = try! HeaderValue(bytes: now.imfFixdateBytes)
+        date = (now.secondsSinceEpoch, value)
+        return value
     }
 
     func write(_ bytes: [UInt8]) async throws(NetError) {

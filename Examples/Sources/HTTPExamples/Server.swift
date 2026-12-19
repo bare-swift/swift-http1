@@ -3,6 +3,7 @@
 
 import HTTP
 import HTTP1
+import HTTPDate
 import Net
 
 /// An HTTP/1.1 server loop: `swift-net` moves the bytes, `swift-http1` decides
@@ -84,7 +85,11 @@ public enum Server {
         }
 
         // 3. The response.
-        let (response, responseBody) = await handler(head, body)
+        var (response, responseBody) = await handler(head, body)
+        // RFC 9110 §6.6.1: an origin server with a clock must send Date.
+        if response.headers[.date] == nil {
+            response.headers.insert(connection.dateHeader(), for: .date)
+        }
         do {
             var send = try provide.provide(response)
             while !send.isFinished { _ = try send.write(into: &output) }

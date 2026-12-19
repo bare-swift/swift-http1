@@ -15,7 +15,8 @@ let package = Package(
         .package(path: ".."),
         .package(url: "https://github.com/bare-swift/swift-http.git", from: "0.1.0"),
         .package(url: "https://github.com/bare-swift/swift-net.git", from: "0.1.0"),
-        .package(url: "https://github.com/bare-swift/swift-bytes.git", from: "1.0.0")
+        .package(url: "https://github.com/bare-swift/swift-bytes.git", from: "1.0.0"),
+        .package(path: "/tmp/swift-httpdate")
     ],
     targets: [
         .target(
@@ -24,7 +25,8 @@ let package = Package(
                 .product(name: "HTTP1", package: "swift-http1"),
                 .product(name: "HTTP", package: "swift-http"),
                 .product(name: "Net", package: "swift-net"),
-                .product(name: "Bytes", package: "swift-bytes")
+                .product(name: "Bytes", package: "swift-bytes"),
+                .product(name: "HTTPDate", package: "swift-httpdate")
             ]
         ),
         .executableTarget(name: "Serve", dependencies: ["HTTPExamples", .product(name: "Net", package: "swift-net")]),
@@ -43,7 +45,8 @@ let package = Package(
                 "HTTPExamples",
                 .product(name: "HTTP", package: "swift-http"),
                 .product(name: "Net", package: "swift-net"),
-                .product(name: "Bytes", package: "swift-bytes")
+                .product(name: "Bytes", package: "swift-bytes"),
+                .product(name: "HTTPDate", package: "swift-httpdate")
             ]
         )
     ]
