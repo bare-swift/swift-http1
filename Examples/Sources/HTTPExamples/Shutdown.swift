@@ -4,7 +4,7 @@
 import Net
 import Synchronization
 
-/// Graceful shutdown for ``Server``.
+/// Graceful shutdown for ``Server``. It also tracks idle connections for the idle timeout.
 ///
 /// After ``begin()``, the server stops accepting, closes connections that are idle
 /// between requests, lets requests already being served finish (their responses carry
@@ -13,7 +13,7 @@ public final class Shutdown: Sendable {
     private struct State {
         var draining = false
         var listeners: [TCPListener] = []
-        var idle: [Int: TCPStream] = [:]
+        var idle: [Int: (stream: TCPStream, since: ContinuousClock.Instant)] = [:]
         var nextID = 0
     }
 
@@ -29,7 +29,7 @@ public final class Shutdown: Sendable {
         let (listeners, idle) = state.withLock { state -> ([TCPListener], [TCPStream]) in
             guard !state.draining else { return ([], []) }
             state.draining = true
-            let idle = Array(state.idle.values)
+            let idle = state.idle.values.map(\.stream)
             state.idle = [:]
             return (state.listeners, idle)
         }
@@ -59,9 +59,19 @@ public final class Shutdown: Sendable {
     func markIdle(_ id: Int, _ stream: TCPStream) -> Bool {
         state.withLock { state in
             guard !state.draining else { return false }
-            state.idle[id] = stream
+            state.idle[id] = (stream, ContinuousClock.now)
             return true
         }
+    }
+
+    /// Closes connections that have been idle longer than `timeout`.
+    func closeIdle(olderThan timeout: Duration) {
+        let cutoff = ContinuousClock.now - timeout
+        let expired = state.withLock { state -> [TCPStream] in
+            let ids = state.idle.filter { $0.value.since <= cutoff }.map(\.key)
+            return ids.compactMap { state.idle.removeValue(forKey: $0)?.stream }
+        }
+        for stream in expired { stream.close() }
     }
 
     /// Marks a connection busy again, once a request has started to arrive.
