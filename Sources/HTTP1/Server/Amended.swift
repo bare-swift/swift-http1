@@ -26,8 +26,14 @@ struct AmendedResponse: Sendable {
 
     var headersCount: Int { added.count + response.headers.count }
 
-    private func values(_ key: HeaderName) -> [HeaderValue] {
-        added.filter { $0.name == key }.map(\.value) + response.headers.values(for: key)
+    func values(_ key: HeaderName) -> [HeaderValue] {
+        if added.isEmpty { return response.headers.values(for: key) }
+        return added.filter { $0.name == key }.map(\.value) + response.headers.values(for: key)
+    }
+
+    /// Whether a `key` header, added or the response's own, holds `token`.
+    func has(_ key: HeaderName, _ token: String) -> Bool {
+        values(key).contains { headerValue($0, hasToken: token) }
     }
 
     func analyze(_ wantedMode: BodyWriter) throws(HTTP1Error) -> (bodyMode: BodyWriter, resBodyHeader: Bool) {
@@ -36,7 +42,7 @@ struct AmendedResponse: Sendable {
         // We control what we send: a single header line holding a single number.
         // A comma separated list must not reach the wire.
         let contentLength = try lengths.first.map { v throws(HTTP1Error) in try parseContentLengthValue(Array(v.bytes)) }
-        let hasChunked = headers.has(.transferEncoding, "chunked")
+        let hasChunked = values(.transferEncoding).contains { headerValue($0, hasToken: "chunked") }
         // RFC 9112 section 6.1: a sender MUST NOT send Content-Length with Transfer-Encoding.
         if hasChunked && contentLength != nil { throw .conflictingBodyHeaders }
         if hasChunked { return (.chunked(), true) }

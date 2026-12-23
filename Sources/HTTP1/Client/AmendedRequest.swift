@@ -121,6 +121,12 @@ struct AmendedRequest: Sendable {
     /// Like ``headers``, but with the wire spelling of each name.
     var allHeaders: [(name: String, value: HeaderValue)] {
         var all = added.map { ($0.name.rawValue, $0.value) }
+        all.reserveCapacity(added.count + request.headers.count)
+        if casing.entries.isEmpty {
+            // No custom spelling: every name is written as it is stored.
+            for (name, value) in request.headers { all.append((name.rawValue, value)) }
+            return all
+        }
         var seen: [HeaderName: Int] = [:]
         for (name, value) in request.headers {
             let index = seen[name, default: 0]
@@ -133,7 +139,8 @@ struct AmendedRequest: Sendable {
     var headersCount: Int { added.count + request.headers.count }
 
     private func values(_ key: HeaderName) -> [HeaderValue] {
-        added.filter { $0.name == key }.map(\.value) + request.headers.values(for: key)
+        if added.isEmpty { return request.headers.values(for: key) }
+        return added.filter { $0.name == key }.map(\.value) + request.headers.values(for: key)
     }
 
     struct Info {
@@ -164,7 +171,7 @@ struct AmendedRequest: Sendable {
         }
         // We control what we send: a single header line holding a single number.
         let contentLength = try lengths.first.map { v throws(HTTP1Error) in try parseContentLengthValue(Array(v.bytes)) }
-        let hasChunked = headers.has(.transferEncoding, "chunked")
+        let hasChunked = values(.transferEncoding).contains { headerValue($0, hasToken: "chunked") }
         // RFC 9112 section 6.1: a sender MUST NOT send Content-Length with Transfer-Encoding.
         if hasChunked && contentLength != nil { throw .conflictingBodyHeaders }
 

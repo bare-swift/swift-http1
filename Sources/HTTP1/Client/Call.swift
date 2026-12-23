@@ -299,8 +299,11 @@ extension Call where State == CallState.SendRequest {
 extension URI.Authority {
     /// The user info before the last `@`, if any.
     var userinfo: String? {
-        let s = rawValue
-        return s.lastIndex(of: "@").map { String(s[..<$0]) }
+        // A byte scan: Character search on String is slow, and this runs
+        // on every request.
+        let utf8 = rawValue.utf8
+        guard let at = utf8.lastIndex(of: UInt8(ascii: "@")) else { return nil }
+        return String(rawValue[..<at])
     }
 }
 
