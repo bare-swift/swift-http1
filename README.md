@@ -9,7 +9,7 @@ Part of the [bare-swift](https://github.com/bare-swift) ecosystem. The design is
 ## Install
 
 ```swift
-.package(url: "https://github.com/bare-swift/swift-http1.git", from: "0.1.0")
+.package(url: "https://github.com/bare-swift/swift-http1.git", from: "0.2.0")
 ```
 
 ```swift
