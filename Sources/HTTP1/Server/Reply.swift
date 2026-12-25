@@ -285,7 +285,7 @@ extension Reply where State == ReplyState.ProvideResponse {
         var inner = appendRequest(inner, response)
         var amended = inner.response!
 
-        if amended.headers.has(.connection, "close") {
+        if amended.has(.connection, "close") {
             inner.recordCloseReason(.serverConnectionClose)
         }
 
@@ -336,7 +336,7 @@ extension Reply where State == ReplyState.ProvideResponse {
 
         let finalWriter = metadataOnly && !forceSend ? BodyWriter.none() : bodyMode
 
-        let responseKeepAlive = amended.headers.has(.connection, "keep-alive")
+        let responseKeepAlive = amended.has(.connection, "keep-alive")
 
         if finalWriter.isCloseDelimited {
             inner.recordCloseReason(.closeDelimitedBody)

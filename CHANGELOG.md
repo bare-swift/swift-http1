@@ -4,6 +4,10 @@ All notable changes to this package are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- Faster request writing, with no API change. Header checks (`Connection`, `Transfer-Encoding`, `Expect`, and the rest) look names up through the map's index instead of scanning every header, token checks scan bytes, and the user info in the URI is found by bytes. The full gain needs swift-http 0.1.1, which SwiftPM picks up when it resolves.
+
 ### Removed
 
 - `Examples/` moved to [swift-http-server](https://github.com/bare-swift/swift-http-server) (RFC-0050 D2), including the `Date` header and graceful shutdown added to `Serve` since 0.1.0.

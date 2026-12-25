@@ -118,16 +118,40 @@ extension Sequence<(name: HeaderName, value: HeaderValue)> {
     /// as one of its comma-separated, case-insensitive elements.
     func has(_ key: HeaderName, _ token: String) -> Bool {
         for (name, value) in self where name == key {
-            // Values that are not valid UTF-8 are skipped, like `to_str().ok()`.
-            guard let text = try? value.string() else { continue }
-            for element in text.utf8.split(separator: UInt8(ascii: ","), omittingEmptySubsequences: false) {
-                if equalsLowercaseASCII(trimOWS(ArraySlice(element)), token) { return true }
-            }
+            if headerValue(value, hasToken: token) { return true }
         }
         return false
     }
 
     func hasExpect100() -> Bool { has(.expect, "100-continue") }
+}
+
+extension HeaderMap<HeaderValue> {
+    /// ``Sequence/has(_:_:)`` through the map's index, without walking every header.
+    func has(_ key: HeaderName, _ token: String) -> Bool {
+        for value in values(for: key) where headerValue(value, hasToken: token) { return true }
+        return false
+    }
+
+    func hasExpect100() -> Bool { has(.expect, "100-continue") }
+}
+
+/// Whether `value` holds `token` as one of its comma-separated,
+/// case-insensitive elements. A value holding opaque bytes (0x80 and above)
+/// never matches, as `HeaderValue.string()` refuses it, like the crate's
+/// `to_str().ok()`; scanning the bytes gives the same answer without
+/// building a `String`.
+func headerValue(_ value: HeaderValue, hasToken token: String) -> Bool {
+    let bytes = value.bytes.storage
+    // A HeaderValue never holds control bytes, so this is `string()`'s test.
+    guard !bytes.contains(where: { $0 >= 0x80 }) else { return false }
+    var start = bytes.startIndex
+    while true {
+        let end = bytes[start...].firstIndex(of: UInt8(ascii: ",")) ?? bytes.endIndex
+        if equalsLowercaseASCII(trimOWS(ArraySlice(bytes[start..<end])), token) { return true }
+        if end == bytes.endIndex { return false }
+        start = end + 1
+    }
 }
 
 extension StatusCode {
